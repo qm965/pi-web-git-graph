@@ -1,5 +1,5 @@
 import { createDirectorySync, listDirectorySync, resolveDirectorySync } from "./lib/dirs.ts";
-import { checkout, createBranch, emptyFilters, emptyView, loadDetail, loadGraph, toProps } from "./lib/git.ts";
+import { checkout, checkoutRemote, createBranch, emptyFilters, emptyView, loadDetail, loadGraph, mergeBranch, toProps } from "./lib/git.ts";
 
 const open = new Set();
 
@@ -115,10 +115,54 @@ function handle(state, message) {
       state.selected = null;
       return;
     }
+    if (message.type === "clear-notice") {
+      const text = typeof message.text === "string" ? message.text : "";
+      if (!text || state.notice === text) state.notice = "";
+      return;
+    }
+    if (message.type === "clear-error") {
+      const text = typeof message.text === "string" ? message.text : "";
+      if (!text || state.error === text) state.error = "";
+      return;
+    }
     if (message.type === "checkout") {
       const ref = String(message.ref || "");
       checkout(state.cwd, ref, message.kind === "hash" ? "hash" : "branch");
       state.notice = message.kind === "hash" ? `已分离 HEAD 到 ${ref.slice(0, 8)}` : `已检出 ${ref}`;
+      state.error = "";
+      applyGraph(state, { keepSelection: false });
+      return;
+    }
+    if (message.type === "checkout-remote") {
+      const name = String(message.name || "").trim();
+      const remoteRef = String(message.remoteRef || "");
+      const pull = message.pull === true;
+      const known = (state.branches || []).some((item) => !item.local && item.name === remoteRef);
+      if (!known) throw new Error("远程分支不存在。");
+      let output = "";
+      try {
+        output = checkoutRemote(state.cwd, name, remoteRef, state.remoteNames || [], pull);
+      } catch (error) {
+        state.error = error instanceof Error ? error.message : String(error);
+        applyGraph(state, { keepSelection: false });
+        return;
+      }
+      state.notice = pull
+        ? /already up[ -]to[ -]date/i.test(output)
+          ? `已检出 ${name}，已经包含 ${remoteRef}`
+          : `已检出 ${name}，并拉取了 ${remoteRef}`
+        : `已从 ${remoteRef} 创建并检出 ${name}`;
+      state.error = "";
+      applyGraph(state, { keepSelection: false });
+      return;
+    }
+    if (message.type === "merge") {
+      const ref = String(message.ref || "");
+      const target = state.headBranch || "HEAD";
+      const output = mergeBranch(state.cwd, ref);
+      state.notice = /already up[ -]to[ -]date/i.test(output)
+        ? `${ref} 已经包含在 ${target} 里`
+        : `已把 ${ref} 合并到 ${target}`;
       state.error = "";
       applyGraph(state, { keepSelection: false });
       return;

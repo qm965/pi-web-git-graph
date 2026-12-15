@@ -104,14 +104,14 @@ function compactLabels(items, remoteNames) {
     for (const remote of remoteNames) {
       const full = `${remote}/${local.name}`;
       if (remotes.some((item) => item.name === full)) {
-        labels.push({ text: remote, kind: "remote" });
+        labels.push({ text: remote, kind: "remote", ref: full });
         used.add(full);
       }
     }
   }
 
   for (const remote of remotes) {
-    if (!used.has(remote.name)) labels.push({ text: remote.name, kind: "remote" });
+    if (!used.has(remote.name)) labels.push({ text: remote.name, kind: "remote", ref: remote.name });
   }
   for (const tag of tags) labels.push({ text: tag.name, kind: "tag" });
   return labels;
@@ -277,12 +277,76 @@ export function checkout(cwd, ref, kind) {
   gitOk(cwd, ["checkout", ref]);
 }
 
-export function createBranch(cwd, name, hash) {
-  if (!/^(?!.*\.\.)(?!.*@\{)(?![-/])(?!.*[./]$)[A-Za-z0-9._/-]+$/.test(name)) {
+const BRANCH_NAME = /^(?!.*\.\.)(?!.*@\{)(?![-/])(?!.*[./]$)[A-Za-z0-9._/-]+$/;
+
+function assertBranchName(name) {
+  if (!BRANCH_NAME.test(name)) {
     throw new Error("分支名不合法。只能包含字母、数字、点、下划线、斜线和横线。");
   }
+}
+
+function summarizeGitError(cwd, error, markerRef, hint) {
+  const lines = `${error.stdout || ""}\n${error.stderr || ""}`
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const important = lines.filter((line) => /^(CONFLICT|Auto-merging|error:|fatal:|hint:)/.test(line));
+  const summary = (important.length ? important : lines.slice(-3)).slice(0, 6).join("\n");
+  let inProgress = false;
+  if (markerRef) {
+    try {
+      gitOk(cwd, ["rev-parse", "-q", "--verify", markerRef]);
+      inProgress = true;
+    } catch {
+      inProgress = false;
+    }
+  }
+  const suffix = inProgress && hint ? `\n${hint}` : "";
+  throw new Error(`${summary || "git 命令失败"}${suffix}`);
+}
+
+export function splitRemoteRef(remoteRef, remoteNames) {
+  assertRef(remoteRef);
+  const remote = [...remoteNames]
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length)
+    .find((name) => remoteRef.startsWith(`${name}/`) && remoteRef.length > name.length + 1);
+  if (!remote) throw new Error("远程分支不合法。");
+  return { remote, branch: remoteRef.slice(remote.length + 1) };
+}
+
+export function createBranch(cwd, name, hash) {
+  assertBranchName(name);
   assertRef(hash);
   gitOk(cwd, ["branch", name, hash]);
+}
+
+export function checkoutRemote(cwd, name, remoteRef, remoteNames, pull) {
+  assertBranchName(name);
+  const { remote, branch } = splitRemoteRef(remoteRef, remoteNames);
+  if (pull) {
+    gitOk(cwd, ["checkout", name]);
+    let output = "";
+    try {
+      output = git(cwd, ["pull", remote, branch]);
+    } catch (error) {
+      summarizeGitError(cwd, error, "MERGE_HEAD", "拉取存在冲突，请手工解决后提交，或执行 git merge --abort 放弃。");
+    }
+    return output.trim();
+  }
+  gitOk(cwd, ["checkout", "-b", name, "--track", remoteRef]);
+  return "";
+}
+
+export function mergeBranch(cwd, ref) {
+  assertRef(ref);
+  let output = "";
+  try {
+    output = git(cwd, ["merge", "--no-edit", ref]);
+  } catch (error) {
+    summarizeGitError(cwd, error, "MERGE_HEAD", "合并存在冲突，请手工解决后提交，或执行 git merge --abort 放弃合并。");
+  }
+  return output.trim();
 }
 
 export function toProps(view) {
@@ -315,6 +379,7 @@ function project(view, count) {
     selectedBranches: (view.filters.branches || []).slice(0, MAX_SELECTED_REFS),
     cwd: view.cwd,
     headBranch: view.headBranch,
+    remoteNames: view.remoteNames,
     error: view.error,
     notice: view.notice,
     browser: pickerProps(view.picker || view.browser),

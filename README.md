@@ -14,9 +14,10 @@ A Git commit graph panel for [Pi Web](https://github.com/agegr/pi-web), laid out
 - Drag column edges (Description, Date, Author, Commit) to resize; widths are remembered. Scroll horizontally when the panel is too narrow
 - Click the folder name in the header to switch repositories with the same directory picker Pi Web uses; starts at the current directory and shows the graph once a Git repo is selected
 - Click a commit to see the changed files
+- Click the current branch name in the header or a local branch label in the graph to switch branches (with confirmation). Click a remote branch label to check it out: if no local branch uses that name, create one that tracks the remote; if it already exists, choose another name, or check out the existing branch and pull. Use the merge button in the branch menu or the commit detail panel to merge a local branch into the current branch
 - Checkout a branch or commit, or create a branch from a commit
 
-If a checkout would overwrite uncommitted changes, Git refuses and the error is shown in the panel.
+If a checkout or merge runs into uncommitted changes or conflicts, Git refuses or leaves the merge in progress and the error is shown in the panel.
 
 In the terminal, Pi shows a plain-text graph; the full UI is only available in [Pi Web](https://github.com/agegr/pi-web).
 
@@ -69,7 +70,7 @@ Reload extensions (or restart Pi) after installing.
 
 ## How it works
 
-`/git-graph` registers a terminal UI component and claims the Pi Web side panel through the `pi-web/v1/claim-ui` event with `entry: "./web/graph.js"`. All git access happens on the Pi side (`lib/git.ts`), and the panel talks back through message events (filter, refresh, select, checkout, branch, directory picker). If no Pi Web client is attached, the terminal component renders a text fallback graph.
+`/git-graph` registers a terminal UI component and claims the Pi Web side panel through the `pi-web/v1/claim-ui` event with `entry: "./web/graph.js"`. All git access happens on the Pi side (`lib/git.ts`), and the panel talks back through message events (filter, refresh, select, checkout, branch, merge, directory picker). If no Pi Web client is attached, the terminal component renders a text fallback graph.
 
 ## Usage
 

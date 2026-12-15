@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { listDirectory, resolveDirectory } from "../lib/dirs.ts";
-import { loadGraph, toProps } from "../lib/git.ts";
+import { checkout, checkoutRemote, createBranch, loadGraph, mergeBranch, toProps } from "../lib/git.ts";
 import { assignLanes } from "../lib/layout.ts";
 
 function run(cwd, args, env = {}) {
@@ -153,4 +153,82 @@ test("an empty repository has no rows", () => {
   const view = loadGraph(dir, { branches: [], query: "" });
   assert.equal(view.error, "");
   assert.equal(view.rows.length, 0);
+});
+
+test("switching branches and merging them updates the graph", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "pi-git-graph-"));
+  run(dir, ["init", "-q", "-b", "main"]);
+  commit(dir, "chore: init", "2024-01-01T10:00:00Z");
+  createBranch(dir, "feature", "HEAD");
+  checkout(dir, "feature", "branch");
+  commit(dir, "feat: work", "2024-01-02T10:00:00Z");
+  assert.equal(loadGraph(dir, { branches: [], query: "" }).headBranch, "feature");
+
+  checkout(dir, "main", "branch");
+  assert.equal(loadGraph(dir, { branches: [], query: "" }).headBranch, "main");
+
+  const output = mergeBranch(dir, "feature");
+  assert.ok(!/already up[ -]to[ -]date/i.test(output));
+  const merged = loadGraph(dir, { branches: [], query: "" });
+  assert.equal(merged.headBranch, "main");
+  const head = merged.rows.find((row) => row.head);
+  assert.ok(head);
+  assert.ok(head.parents === undefined || head.parentCols.length === 2);
+  assert.ok(merged.rows.some((row) => /feat: work/.test(row.subject)));
+
+  assert.match(mergeBranch(dir, "feature"), /Already up[ -]to[ -]date/i);
+});
+
+test("a conflicting merge reports the conflict and leaves MERGE_HEAD", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "pi-git-graph-"));
+  run(dir, ["init", "-q", "-b", "main"]);
+  writeFileSync(path.join(dir, "a.txt"), "base\n");
+  run(dir, ["add", "a.txt"]);
+  commit(dir, "chore: base", "2024-01-01T10:00:00Z");
+  createBranch(dir, "feature", "HEAD");
+  checkout(dir, "feature", "branch");
+  writeFileSync(path.join(dir, "a.txt"), "feature\n");
+  run(dir, ["add", "a.txt"]);
+  commit(dir, "feat: change", "2024-01-02T10:00:00Z");
+  checkout(dir, "main", "branch");
+  writeFileSync(path.join(dir, "a.txt"), "main\n");
+  run(dir, ["add", "a.txt"]);
+  commit(dir, "fix: change", "2024-01-03T10:00:00Z");
+
+  assert.throws(() => mergeBranch(dir, "feature"), (error) => {
+    assert.match(error.message, /CONFLICT/);
+    assert.match(error.message, /git merge --abort/);
+    return true;
+  });
+  assert.ok(run(dir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]));
+});
+
+test("a remote branch checks out as a new local branch, or pulls into an existing one", () => {
+  const origin = mkdtempSync(path.join(tmpdir(), "pi-git-graph-"));
+  run(origin, ["init", "-q", "-b", "main"]);
+  commit(origin, "base", "2024-01-01T10:00:00Z");
+  const local = mkdtempSync(path.join(tmpdir(), "pi-git-graph-"));
+  run(local, ["clone", "-q", origin, "."]);
+  run(origin, ["checkout", "-q", "-b", "release/1.0.5"]);
+  commit(origin, "feat: remote", "2024-01-02T10:00:00Z");
+  run(local, ["fetch", "-q", "origin"]);
+
+  const names = loadGraph(local, { branches: [], query: "" }).remoteNames;
+  checkoutRemote(local, "release/1.0.5", "origin/release/1.0.5", names, false);
+  const created = loadGraph(local, { branches: [], query: "" });
+  assert.equal(created.headBranch, "release/1.0.5");
+  assert.equal(run(local, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]), "origin/release/1.0.5");
+  const tracked = created.rows.find((row) => row.head)?.labels.find((label) => label.kind === "remote");
+  assert.equal(tracked?.ref, "origin/release/1.0.5");
+
+  checkout(local, "main", "branch");
+  commit(origin, "feat: ahead", "2024-01-03T10:00:00Z");
+  run(local, ["fetch", "-q", "origin"]);
+  const pulled = checkoutRemote(local, "release/1.0.5", "origin/release/1.0.5", names, true);
+  assert.match(pulled, /Fast-forward|Updating/);
+  const synced = loadGraph(local, { branches: [], query: "" });
+  assert.equal(synced.headBranch, "release/1.0.5");
+  assert.ok(synced.rows.some((row) => /feat: ahead/.test(row.subject)));
+
+  assert.throws(() => checkoutRemote(local, "main", "origin/main", names, false), /already exists/);
 });

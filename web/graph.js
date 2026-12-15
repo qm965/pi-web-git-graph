@@ -60,7 +60,14 @@ function branchIcon() {
 }
 
 function pill(label) {
-  return `<span class="pill ${esc(label.kind)}">${label.kind === "tag" ? "" : branchIcon()}${esc(label.text)}</span>`;
+  const inner = `${label.kind === "tag" ? "" : branchIcon()}${esc(label.text)}`;
+  if (label.kind === "local") {
+    return `<button type="button" class="pill local switch" data-switch-ref="${esc(label.text)}" title="点击切换到分支 ${esc(label.text)}">${inner}</button>`;
+  }
+  if (label.kind === "remote" && label.ref) {
+    return `<button type="button" class="pill remote switch" data-remote-ref="${esc(label.ref)}" title="点击检出远程分支 ${esc(label.ref)}">${inner}</button>`;
+  }
+  return `<span class="pill ${esc(label.kind)}">${inner}</span>`;
 }
 
 function files(detail) {
@@ -194,12 +201,15 @@ function branchTitle(props) {
   return `${selected[0]} +${selected.length - 1}`;
 }
 
-function branchMenuItem(name, label, kind, current, checked) {
-  return `<button type="button" class="bitem${checked ? " on" : ""}" data-ref="${esc(name)}" role="menuitemcheckbox" aria-checked="${checked}">
-    <span class="bcheck" aria-hidden="true">${checked ? "✓" : ""}</span>
-    ${kind === "refs" ? "" : `<span class="bico ${esc(kind)}">${branchIcon()}</span>`}
-    <span class="bname">${esc(label)}</span>${current ? `<span class="bcur">HEAD</span>` : ""}
-  </button>`;
+function branchMenuItem(name, label, kind, current, checked, merge) {
+  return `<div class="bitem${checked ? " on" : ""}">
+    <button type="button" class="bmain" data-ref="${esc(name)}" role="menuitemcheckbox" aria-checked="${checked}">
+      <span class="bcheck" aria-hidden="true">${checked ? "✓" : ""}</span>
+      ${kind === "refs" ? "" : `<span class="bico ${esc(kind)}">${branchIcon()}</span>`}
+      <span class="bname">${esc(label)}</span>${current ? `<span class="bcur">HEAD</span>` : ""}
+    </button>
+    ${merge ? `<button type="button" class="bact" data-merge-ref="${esc(name)}" title="把 ${esc(name)} 合并到 ${esc(merge)}">合并</button>` : ""}
+  </div>`;
 }
 
 function branchMenu(props, menu) {
@@ -209,8 +219,16 @@ function branchMenu(props, menu) {
   const refs = (props.branches || []).filter((ref) => !needle || ref.name.toLowerCase().includes(needle));
   const locals = refs.filter((ref) => ref.kind === "local");
   const remotes = refs.filter((ref) => ref.kind !== "local");
+  const target = props.headBranch || "HEAD";
   const item = (ref) =>
-    branchMenuItem(ref.name, ref.name, ref.kind === "local" ? "local" : "remote", ref.current, selected.has(ref.name));
+    branchMenuItem(
+      ref.name,
+      ref.name,
+      ref.kind === "local" ? "local" : "remote",
+      ref.current,
+      selected.has(ref.name),
+      ref.kind === "local" && !ref.current ? target : "",
+    );
   const rows = [];
   if (!needle) rows.push(branchMenuItem("", "Show All", "refs", false, selected.size === 0));
   rows.push(...locals.map(item));
@@ -226,7 +244,105 @@ function branchMenu(props, menu) {
     </div>`;
 }
 
-function render(props, pending, find, widths, matches, dir, menu) {
+function switchMenu(props, sw) {
+  if (!sw.open) return "";
+  const needle = sw.filter.trim().toLowerCase();
+  const locals = (props.branches || []).filter(
+    (ref) => ref.kind === "local" && (!needle || ref.name.toLowerCase().includes(needle)),
+  );
+  const list = locals.length
+    ? locals.map((ref) => `<div class="bitem">
+        <button type="button" class="bmain switch-item" data-switch-ref="${esc(ref.name)}" role="menuitem"${ref.current ? ' aria-current="true"' : ""}>
+          <span class="bico local">${branchIcon()}</span>
+          <span class="bname">${esc(ref.name)}</span>${ref.current ? `<span class="bcur">HEAD</span>` : ""}
+        </button>
+      </div>`).join("")
+    : `<p class="dir-empty">没有匹配的分支</p>`;
+  return `
+    <div class="bpanel swpanel" role="menu" aria-label="切换分支">
+      <div class="bfilter">
+        <input id="switch-filter" placeholder="Filter Local Branches…" value="${esc(sw.filter)}" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="blist">${list}</div>
+    </div>`;
+}
+
+function remoteLocalName(remoteRef, remoteNames) {
+  const remote = [...(remoteNames || [])]
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length)
+    .find((name) => remoteRef.startsWith(`${name}/`) && remoteRef.length > name.length + 1);
+  return remote ? remoteRef.slice(remote.length + 1) : "";
+}
+
+function remoteDialog(props, box) {
+  if (!box.open) return "";
+  const localNames = new Set((props.branches || []).filter((ref) => ref.kind === "local").map((ref) => ref.name));
+  const exists = box.mode === "exists" && localNames.has(box.name);
+  const pullLabel = box.name && box.name === props.headBranch ? "拉取远程更新" : "检出已有分支并拉取";
+  const body = exists
+    ? `<p>本地分支 <b>${esc(box.name)}</b> 已经存在。可以换一个名字，或检出这个分支并拉取 <b>${esc(box.ref)}</b>。</p>
+       <div class="dir-foot">
+         <button type="button" id="remote-rename">换一个分支名</button>
+         <span class="spacer"></span>
+         <button type="button" id="remote-cancel">取消</button>
+         <button type="button" id="remote-pull" class="primary">${pullLabel}</button>
+       </div>`
+    : `<form id="remote-form">
+         <p>检出 <b>${esc(box.ref)}</b> 时要创建的本地分支名：</p>
+         <input id="remote-name" value="${esc(box.name)}" spellcheck="false" autocomplete="off" placeholder="branch name">
+         <p class="dir-empty">有未提交改动时 Git 会拒绝。</p>
+         <div class="dir-foot">
+           <span class="spacer"></span>
+           <button type="button" id="remote-cancel">取消</button>
+           <button type="submit" class="primary">检出</button>
+         </div>
+       </form>`;
+  return `
+    <div class="dir-backdrop" id="remote-backdrop">
+      <div class="dir-dialog remote-dialog" role="dialog" aria-modal="true" aria-label="检出远程分支">
+        <div class="dir-head">
+          <strong>检出远程分支</strong>
+          <button type="button" id="remote-close" class="icon-btn" title="关闭" aria-label="关闭">✕</button>
+        </div>
+        <div class="remote-body">${body}</div>
+      </div>
+    </div>`;
+}
+
+function confirmDialog(pending) {
+  if (!pending) return "";
+  return `
+    <div class="dir-backdrop" id="confirm-backdrop">
+      <div class="dir-dialog remote-dialog confirm-dialog" role="dialog" aria-modal="true" aria-label="${esc(pending.title)}">
+        <div class="dir-head">
+          <strong>${esc(pending.title)}</strong>
+          <button type="button" id="confirm-close" class="icon-btn" title="关闭" aria-label="关闭">✕</button>
+        </div>
+        <div class="remote-body">
+          <p>${esc(pending.text)}</p>
+          <div class="dir-foot">
+            <span class="spacer"></span>
+            <button type="button" id="confirm-cancel">取消</button>
+            <button type="button" id="confirm-ok" class="primary">${esc(pending.confirm || "确认")}</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function toasts(props) {
+  const items = [];
+  if (props.error) {
+    items.push(`<div class="toast bad" role="alert"><span>${esc(props.error)}</span><button type="button" class="toast-x" data-action="dismiss-error" aria-label="关闭">✕</button></div>`);
+  }
+  if (props.notice) {
+    items.push(`<div class="toast ok" role="status"><span>${esc(props.notice)}</span><button type="button" class="toast-x" data-action="dismiss-notice" aria-label="关闭">✕</button></div>`);
+  }
+  return items.length ? `<div class="toasts">${items.join("")}</div>` : "";
+}
+
+function render(props, pending, find, widths, matches, dir, menu, sw, remoteBox) {
   const list = props.rows || [];
   const width = graphWidth(list);
   const current = matches.indexes.length ? matches.indexes[find.index] : -1;
@@ -257,6 +373,10 @@ function render(props, pending, find, widths, matches, dir, menu) {
           .filter((label) => label.kind === "local")
           .map((label) => `<button type="button" data-action="checkout-branch" data-ref="${esc(label.text)}">检出 ${esc(label.text)}</button>`)
           .join("")}
+        ${(list.find((row) => row.hash === props.selected.hash)?.labels || [])
+          .filter((label) => label.kind === "local" && label.text !== props.headBranch)
+          .map((label) => `<button type="button" data-action="merge-branch" data-ref="${esc(label.text)}">合并 ${esc(label.text)} 到 ${esc(props.headBranch || "HEAD")}</button>`)
+          .join("")}
         <label class="grow">从此提交新建分支 <input id="new-branch" placeholder="branch name"></label>
         <button type="button" data-action="create-branch">创建</button>
       </div>
@@ -283,7 +403,13 @@ function render(props, pending, find, widths, matches, dir, menu) {
       <div class="titlebar">
         <button type="button" id="pick-cwd" class="repo-name" title="选择目录，当前：${esc(props.cwd || props.repoName || "")}">
           <span>${esc(props.repoName || "Git")}</span><span class="chev" aria-hidden="true">▾</span>
-        </button>${props.headBranch ? `<span class="muted"> · ${esc(props.headBranch)}</span>` : ""}
+        </button>${props.headBranch || props.rows?.some((row) => row.head) ? `<span class="muted">·</span>
+        <div class="bmenu" id="smenu">
+          <button type="button" id="switch-toggle" class="branch-btn" aria-expanded="${sw.open}" aria-haspopup="menu" title="点击切换分支">
+            ${branchIcon()}<span class="btitle">${esc(props.headBranch || "分离 HEAD")}</span><span class="chev" aria-hidden="true">▾</span>
+          </button>
+          ${switchMenu(props, sw)}
+        </div>` : ""}
       </div>
       <div class="toolbar">
         <div class="bmenu" id="bmenu">
@@ -298,9 +424,6 @@ function render(props, pending, find, widths, matches, dir, menu) {
         <button type="button" id="find-open" class="icon-btn" title="Find" aria-pressed="${find.open}">${searchIcon()}</button>
       </div>
       <div class="find-slot">${findBar}</div>
-      ${props.error ? `<div class="banner error">${esc(props.error)}</div>` : ""}
-      ${props.notice ? `<div class="banner notice">${esc(props.notice)}</div>` : ""}
-      ${pending ? `<div class="banner notice">${esc(pending.text)} <button type="button" data-action="confirm-pending">确认</button> <button type="button" data-action="cancel-pending" class="text">取消</button></div>` : ""}
       <div class="scroll">
         <div class="sheet" style="${sheetStyle(width, widths)}">
           <div class="head">
@@ -314,7 +437,10 @@ function render(props, pending, find, widths, matches, dir, menu) {
       </div>
       ${detail}
       <div class="foot">${list.length} commits${props.truncated ? " · 只显示最近一部分" : ""} · /git-graph</div>
+      ${toasts(props)}
       ${directoryDialog(props, dir)}
+      ${confirmDialog(pending)}
+      ${remoteDialog(props, remoteBox)}
     </div>`;
 }
 
@@ -334,12 +460,21 @@ button.repo-name:hover { background: var(--bg-hover, #f6f8fa); }
   position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
   padding: 12px; background: rgba(0, 0, 0, 0.45);
 }
+.remote-body { padding: 12px 12px 0; }
+.remote-body p { margin: 0 0 10px; }
+.remote-body input {
+  width: 100%; box-sizing: border-box; height: 36px; margin-bottom: 8px; padding: 0 10px;
+  border: 1px solid var(--border, #d0d7de); border-radius: 6px;
+  background: var(--bg, #fff); color: var(--text, #1f2328); font: inherit;
+}
+.remote-body .dir-foot { margin: 0 -12px; }
 .dir-dialog {
   width: min(560px, 100%); height: min(460px, 100%); display: flex; flex-direction: column;
   background: var(--bg, #fff); color: var(--text, #1f2328);
   border: 1px solid var(--border, #d0d7de); border-radius: 10px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18); overflow: hidden;
 }
+.dir-dialog.remote-dialog { width: min(460px, 100%); height: auto; }
 .dir-head, .dir-path, .dir-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
 .dir-head { border-bottom: 1px solid var(--border, #d0d7de); }
 .dir-head strong { flex: 1; font-size: 15px; }
@@ -393,6 +528,36 @@ button.bitem {
 }
 button.bitem:hover { background: var(--bg-hover, #f6f8fa); }
 button.bitem.on { background: color-mix(in srgb, var(--accent, #0969da) 10%, transparent); }
+.bitem { display: flex; align-items: center; gap: 2px; border-radius: 4px; }
+.bitem:hover { background: var(--bg-hover, #f6f8fa); }
+.bitem.on { background: color-mix(in srgb, var(--accent, #0969da) 10%, transparent); }
+button.bmain {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left;
+  border: 0; background: transparent; min-height: 28px; padding: 2px 6px; border-radius: 4px;
+}
+button.bmain:hover { border-color: transparent; }
+button.bact {
+  flex: none; min-height: 22px; padding: 0 6px; font-size: 11px; color: var(--text-muted, #57606a);
+  border-color: transparent; background: transparent; border-radius: 4px;
+}
+button.bact:hover { color: var(--accent, #0969da); background: color-mix(in srgb, var(--accent, #0969da) 12%, transparent); }
+button.branch-btn {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 260px;
+  border-color: transparent; background: transparent; color: var(--text, #1f2328);
+  font-weight: 600; padding: 2px 6px; min-height: 24px; border-radius: 6px;
+}
+button.branch-btn:hover { background: var(--bg-hover, #f6f8fa); }
+button.branch-btn .btitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.branch-btn .chev { flex: none; font-size: 10px; color: var(--text-muted, #57606a); }
+button.branch-btn .ico { color: var(--accent, #0969da); }
+.swpanel { width: 240px; }
+button.switch-item { padding-left: 8px; }
+button.pill.switch {
+  border: 0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  font-family: inherit; padding: 0 6px; line-height: 18px; min-height: 18px;
+}
+button.pill.switch:hover { filter: brightness(1.08); }
+button.pill.remote.switch { border: 1px solid var(--border, #d0d7de); color: var(--text, #1f2328); }
 .bcheck { flex: none; width: 14px; text-align: center; color: var(--accent, #0969da); font-weight: 700; }
 .bico { display: inline-flex; flex: none; color: var(--accent, #0969da); }
 .bico.remote { color: var(--text-muted, #57606a); }
@@ -442,9 +607,25 @@ button.mini:disabled { opacity: 0.35; }
 .find-count { min-width: 76px; color: var(--text-muted, #57606a); font-size: 12px; }
 .find-count.bad { color: var(--danger, #cf222e); }
 .spacer { flex: 1; }
-.banner { margin: 0 12px 6px; padding: 6px 8px; border-radius: 4px; color: var(--text, #1f2328); }
+.banner { margin: 0 12px 6px; padding: 6px 8px; border-radius: 4px; color: var(--text, #1f2328); white-space: pre-line; }
 .banner.error { background: color-mix(in srgb, var(--danger, #cf222e) 14%, var(--bg, #fff)); color: var(--text, #1f2328); }
-.banner.notice { background: color-mix(in srgb, var(--success, #1a7f37) 14%, var(--bg, #fff)); color: var(--text, #1f2328); }
+.toasts {
+  position: absolute; z-index: 40; left: 12px; right: 12px; bottom: 36px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none;
+}
+.toast {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: 8px; max-width: min(520px, 100%);
+  padding: 8px 8px 8px 12px; border-radius: 8px; color: var(--text, #1f2328);
+  background: var(--bg, #fff); border: 1px solid var(--border, #d0d7de);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); white-space: pre-line;
+}
+.toast > span { flex: 1; min-width: 0; }
+.toast.ok { background: color-mix(in srgb, var(--success, #1a7f37) 16%, var(--bg, #fff)); }
+.toast.bad { background: color-mix(in srgb, var(--danger, #cf222e) 16%, var(--bg, #fff)); }
+button.toast-x {
+  flex: none; width: 22px; min-width: 22px; min-height: 22px; padding: 0;
+  border: 0; background: transparent; color: var(--text-muted, #57606a);
+}
 .scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border, #d0d7de); }
 .sheet { width: max-content; min-width: 100%; box-sizing: border-box; }
 .head, .row {
@@ -518,7 +699,14 @@ export default function gitGraphCard(card) {
   const widths = loadWidths();
   const find = { open: false, query: "", case: false, regex: false, index: 0 };
   const menu = { open: false, filter: "", focus: false };
+  const sw = { open: false, filter: "", focus: false };
+  const remoteBox = { open: false, ref: "", name: "", mode: "name", focus: false };
   let composing = false;
+  let noticed = "";
+  let hideNotice = false;
+  let noticeTimer = 0;
+  let errored = "";
+  let hideError = false;
   let pendingDraw = false;
   const dir = { open: false, loading: false, error: "", draft: "", dirty: false, focus: false, boundCwd: "", mkdir: { open: false, name: "" } };
 
@@ -544,6 +732,26 @@ export default function gitGraphCard(card) {
   };
 
   const send = (message) => current.send(message);
+
+  const dismissNotice = (text) => {
+    const currentText = text || current.props?.notice || "";
+    clearTimeout(noticeTimer);
+    noticeTimer = 0;
+    if (!currentText || (hideNotice && noticed === currentText)) return;
+    hideNotice = true;
+    noticed = currentText;
+    try { send({ type: "clear-notice", text: currentText }); } catch { /* the panel may already be closed */ }
+    draw();
+  };
+
+  const dismissError = (text) => {
+    const currentText = text || current.props?.error || "";
+    if (!currentText || (hideError && errored === currentText)) return;
+    hideError = true;
+    errored = currentText;
+    try { send({ type: "clear-error", text: currentText }); } catch { /* the panel may already be closed */ }
+    draw();
+  };
 
   const reveal = (row) => {
     const scroller = root.querySelector(".scroll");
@@ -611,6 +819,14 @@ export default function gitGraphCard(card) {
     const keepFilter = document.activeElement === filterField;
     const filterCursor = keepFilter ? filterField.selectionStart : null;
     if (keepFilter) menu.filter = filterField.value;
+    const switchField = root.querySelector("#switch-filter");
+    const keepSwitchFilter = document.activeElement === switchField;
+    const switchCursor = keepSwitchFilter ? switchField.selectionStart : null;
+    if (keepSwitchFilter) sw.filter = switchField.value;
+    const remoteField = root.querySelector("#remote-name");
+    const keepRemote = document.activeElement === remoteField;
+    const remoteCursor = keepRemote ? remoteField.selectionStart : null;
+    if (keepRemote) remoteBox.name = remoteField.value;
     const scroller = root.querySelector(".scroll");
     const scrollTop = scroller?.scrollTop || 0;
     const scrollLeft = scroller?.scrollLeft || 0;
@@ -634,7 +850,34 @@ export default function gitGraphCard(card) {
     const nameCursor = nameField && document.activeElement === nameField ? nameField.selectionStart : null;
     const keepPath = pathCursor != null;
     const keepName = nameCursor != null;
-    root.innerHTML = render(props, pending, find, widths, matches, dir, menu);
+    const incoming = props.notice || "";
+    if (!incoming) {
+      hideNotice = false;
+      noticed = "";
+      clearTimeout(noticeTimer);
+      noticeTimer = 0;
+    } else if (incoming !== noticed) {
+      hideNotice = false;
+      noticed = incoming;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => {
+        if ((current.props?.notice || "") === incoming) dismissNotice(incoming);
+      }, 3200);
+    }
+    const incomingError = props.error || "";
+    if (!incomingError) {
+      hideError = false;
+      errored = "";
+    } else if (incomingError !== errored) {
+      hideError = false;
+      errored = incomingError;
+    }
+    const view = {
+      ...props,
+      notice: hideNotice ? "" : incoming,
+      error: hideError ? "" : incomingError,
+    };
+    root.innerHTML = render(view, pending, find, widths, matches, dir, menu, sw, remoteBox);
     const nextScroll = root.querySelector(".scroll");
     if (nextScroll) {
       nextScroll.scrollTop = scrollTop;
@@ -643,14 +886,98 @@ export default function gitGraphCard(card) {
 
     root.querySelector("#branch-toggle")?.addEventListener("click", () => {
       menu.open = !menu.open;
+      sw.open = false;
       menu.filter = "";
       menu.focus = menu.open;
+      draw();
+    });
+    root.querySelector("#switch-toggle")?.addEventListener("click", () => {
+      sw.open = !sw.open;
+      menu.open = false;
+      sw.filter = "";
+      sw.focus = sw.open;
       draw();
     });
     const applyRefs = (next) => {
       send({ type: "filter", branches: next, query: "" });
     };
-    root.querySelectorAll(".bitem").forEach((item) => {
+    const askCheckout = (ref) => {
+      if (!ref || ref === props.headBranch) {
+        sw.open = false;
+        draw();
+        return;
+      }
+      sw.open = false;
+      menu.open = false;
+      pending = {
+        title: "切换分支",
+        text: `切换到分支 ${ref}？有未提交改动时 Git 会拒绝。`,
+        confirm: "切换",
+        focus: true,
+        message: { type: "checkout", ref, kind: "branch" },
+      };
+      draw();
+    };
+    const askMerge = (ref) => {
+      if (!ref || ref === props.headBranch) return;
+      sw.open = false;
+      menu.open = false;
+      pending = {
+        title: "合并分支",
+        text: `把分支 ${ref} 合并到 ${props.headBranch || "HEAD"}？存在冲突时会停在中途。`,
+        confirm: "合并",
+        focus: true,
+        message: { type: "merge", ref },
+      };
+      draw();
+    };
+    const closeRemote = () => {
+      remoteBox.open = false;
+      remoteBox.mode = "name";
+      draw();
+    };
+    const openRemote = (ref) => {
+      if (!ref) return;
+      const suggested = remoteLocalName(ref, props.remoteNames);
+      if (!suggested) return;
+      sw.open = false;
+      menu.open = false;
+      remoteBox.open = true;
+      remoteBox.ref = ref;
+      remoteBox.name = suggested;
+      remoteBox.mode = "name";
+      remoteBox.focus = true;
+      if (props.notice) dismissNotice(props.notice);
+      else draw();
+    };
+    const submitRemote = (name, pull) => {
+      const branch = String(name || "").trim();
+      if (!branch || !remoteBox.ref) return;
+      const locals = new Set((props.branches || []).filter((item) => item.kind === "local").map((item) => item.name));
+      if (!pull && locals.has(branch)) {
+        remoteBox.name = branch;
+        remoteBox.mode = "exists";
+        draw();
+        return;
+      }
+      const message = { type: "checkout-remote", name: branch, remoteRef: remoteBox.ref, pull: !!pull };
+      remoteBox.open = false;
+      remoteBox.mode = "name";
+      send(message);
+    };
+    root.querySelectorAll("[data-switch-ref]").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        askCheckout(button.dataset.switchRef || "");
+      });
+    });
+    root.querySelectorAll("[data-merge-ref]").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        askMerge(button.dataset.mergeRef || "");
+      });
+    });
+    root.querySelectorAll("#bmenu .bmain").forEach((item) => {
       item.addEventListener("click", () => {
         const ref = item.dataset.ref || "";
         const selected = props.selectedBranches || [];
@@ -684,6 +1011,24 @@ export default function gitGraphCard(card) {
     bfilter?.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         menu.open = false;
+        draw();
+      }
+    });
+    const sfilter = root.querySelector("#switch-filter");
+    sfilter?.addEventListener("compositionend", (event) => {
+      sw.filter = event.target.value;
+    });
+    sfilter?.addEventListener("input", (event) => {
+      sw.filter = event.target.value;
+      if (event.isComposing) {
+        pendingDraw = true;
+        return;
+      }
+      draw();
+    });
+    sfilter?.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        sw.open = false;
         draw();
       }
     });
@@ -833,6 +1178,44 @@ export default function gitGraphCard(card) {
       nextFilter.focus();
     }
     menu.focus = false;
+    const nextSwitch = root.querySelector("#switch-filter");
+    if (keepSwitchFilter && nextSwitch) {
+      nextSwitch.focus();
+      if (switchCursor != null) nextSwitch.setSelectionRange(switchCursor, switchCursor);
+    } else if (sw.focus && nextSwitch) {
+      nextSwitch.focus();
+    }
+    sw.focus = false;
+    const nextRemote = root.querySelector("#remote-name");
+    if (keepRemote && nextRemote) {
+      nextRemote.focus();
+      if (remoteCursor != null) nextRemote.setSelectionRange(remoteCursor, remoteCursor);
+    } else if (remoteBox.focus && nextRemote) {
+      nextRemote.focus();
+      nextRemote.select();
+    }
+    remoteBox.focus = false;
+    root.querySelector("#remote-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitRemote(root.querySelector("#remote-name")?.value, false);
+    });
+    root.querySelector("#remote-rename")?.addEventListener("click", () => {
+      remoteBox.mode = "name";
+      remoteBox.focus = true;
+      draw();
+    });
+    root.querySelector("#remote-pull")?.addEventListener("click", () => submitRemote(remoteBox.name, true));
+    root.querySelector("#remote-cancel")?.addEventListener("click", closeRemote);
+    root.querySelector("#remote-close")?.addEventListener("click", closeRemote);
+    root.querySelector("#remote-backdrop")?.addEventListener("click", (event) => {
+      if (event.target === event.currentTarget) closeRemote();
+    });
+    root.querySelector(".remote-dialog")?.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeRemote();
+      }
+    });
     const nextPath = root.querySelector("#dir-path");
     const nextName = root.querySelector("#dir-name");
     if (keepPath && nextPath) {
@@ -848,13 +1231,28 @@ export default function gitGraphCard(card) {
     dir.focus = false;
     bindResize(gw);
     root.querySelectorAll(".row").forEach((row) => {
-      row.addEventListener("click", () => send({ type: "select", hash: row.dataset.hash }));
+      row.addEventListener("click", (event) => {
+        const target = event.target;
+        const pillButton = target instanceof Element ? target.closest(".pill.switch") : null;
+        if (pillButton) {
+          event.stopPropagation();
+          if (pillButton.dataset.remoteRef) openRemote(pillButton.dataset.remoteRef);
+          else askCheckout(pillButton.dataset.switchRef || "");
+          return;
+        }
+        send({ type: "select", hash: row.dataset.hash });
+      });
     });
     root.querySelector("[data-action=clear]")?.addEventListener("click", () => send({ type: "clear-selection" }));
+    root.querySelector("[data-action=dismiss-notice]")?.addEventListener("click", () => dismissNotice(props.notice));
+    root.querySelector("[data-action=dismiss-error]")?.addEventListener("click", () => dismissError(props.error));
     root.querySelector("[data-action=checkout-hash]")?.addEventListener("click", () => {
       if (!props.selected) return;
       pending = {
+        title: "检出提交",
         text: `检出 ${props.selected.hash.slice(0, 8)}？工作区会切到分离 HEAD。有未提交改动时 Git 会拒绝。`,
+        confirm: "检出",
+        focus: true,
         message: { type: "checkout", ref: props.selected.hash, kind: "hash" },
       };
       draw();
@@ -862,21 +1260,48 @@ export default function gitGraphCard(card) {
     root.querySelectorAll("[data-action=checkout-branch]").forEach((button) => {
       button.addEventListener("click", () => {
         pending = {
+          title: "检出分支",
           text: `检出分支 ${button.dataset.ref}？有未提交改动时 Git 会拒绝。`,
+          confirm: "检出",
+          focus: true,
           message: { type: "checkout", ref: button.dataset.ref, kind: "branch" },
         };
         draw();
       });
     });
-    root.querySelector("[data-action=confirm-pending]")?.addEventListener("click", () => {
-      const message = pending?.message;
-      pending = null;
-      if (message) send(message);
+    root.querySelectorAll("[data-action=merge-branch]").forEach((button) => {
+      button.addEventListener("click", () => askMerge(button.dataset.ref || ""));
     });
-    root.querySelector("[data-action=cancel-pending]")?.addEventListener("click", () => {
+    const closePending = () => {
       pending = null;
       draw();
+    };
+    const acceptPending = () => {
+      const message = pending?.message;
+      if (!message) return;
+      pending = null;
+      draw();
+      send(message);
+    };
+    root.querySelector("#confirm-ok")?.addEventListener("click", acceptPending);
+    root.querySelector("#confirm-cancel")?.addEventListener("click", closePending);
+    root.querySelector("#confirm-close")?.addEventListener("click", closePending);
+    root.querySelector("#confirm-backdrop")?.addEventListener("click", (event) => {
+      if (event.target === event.currentTarget) closePending();
     });
+    root.querySelector(".confirm-dialog")?.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePending();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        acceptPending();
+      }
+    });
+    if (pending?.focus) {
+      pending.focus = false;
+      root.querySelector("#confirm-ok")?.focus();
+    }
     root.querySelector("[data-action=create-branch]")?.addEventListener("click", () => {
       const name = root.querySelector("#new-branch")?.value.trim();
       if (!name || !props.selected) return;
@@ -895,10 +1320,11 @@ export default function gitGraphCard(card) {
     }
   });
   root.addEventListener("mousedown", (event) => {
-    if (!menu.open) return;
+    if (!menu.open && !sw.open) return;
     const target = event.target;
     if (target instanceof Element && target.closest(".bmenu")) return;
     menu.open = false;
+    sw.open = false;
     draw();
   });
 
