@@ -1,0 +1,21 @@
+{
+  "name": "pi-web-git-graph",
+  "version": "0.1.0",
+  "description": "Pi Web 右侧面板里的 Git 分支图，风格接近 VS Code Git Graph。",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-web"
+  ],
+  "files": [
+    "extension.ts",
+    "lib",
+    "web"
+  ],
+  "pi": {
+    "extensions": [
+      "./extension.ts"
+    ]
+  }
+}
