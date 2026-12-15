@@ -2,7 +2,9 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-在 Pi Web 的右侧面板里查看仓库的提交图，布局参考 VS Code Git Graph：泳道、分支标签、日期、作者、短哈希。
+在 [Pi Web](https://github.com/agegr/pi-web) 的右侧面板里查看仓库的提交图，布局参考 VS Code Git Graph：泳道、分支标签、日期、作者、短哈希。
+
+> **依赖说明：** 完整面板依赖跑在 [Pi](https://github.com/earendil-works/pi) 上的 [Pi Web](https://github.com/agegr/pi-web)（`@agegr/pi-web`）。没有 Pi Web 时，`/git-graph` 只会在终端里打印一份文本图。
 
 ## 功能
 
@@ -16,15 +18,33 @@
 
 检出如果会覆盖未提交改动，Git 会拒绝，错误显示在面板上。
 
-终端里的 pi 会显示一份文本图。完整图形只在 Pi Web 里。
+终端里的 pi 会显示一份文本图。完整图形只在 [Pi Web](https://github.com/agegr/pi-web) 里。
 
 ## 环境要求
 
-- Pi（含 Pi Web）
+- [Pi](https://github.com/earendil-works/pi)
+- [Pi Web](https://github.com/agegr/pi-web)（`@agegr/pi-web`）——面板功能必需，已在 Pi Web 0.22.2 上验证
 - Node.js >= 22
 - `git` 在 `PATH` 里可用
 
 ## 安装
+
+### 1. 安装 Pi Web
+
+```bash
+npx @agegr/pi-web@latest
+```
+
+或者全局安装：
+
+```bash
+npm install -g @agegr/pi-web@latest
+pi-web
+```
+
+更多选项和配置见 [Pi Web 仓库](https://github.com/agegr/pi-web)。
+
+### 2. 安装本扩展
 
 从 GitHub 安装：
 
@@ -46,6 +66,10 @@ pi -e git:github.com/qm965/pi-web-git-graph
 ```
 
 安装后重载扩展（或重启 pi）。
+
+## 工作原理
+
+`/git-graph` 注册一个终端 UI 组件，并通过 `pi-web/v1/claim-ui` 事件认领 Pi Web 右侧面板（`entry: "./web/graph.js"`）。git 操作都在 Pi 这一侧执行（`lib/git.ts`），面板通过消息事件回传（筛选、刷新、选中、检出、建分支、目录选择）。没有 Pi Web 客户端接入时，终端组件会退化成文本图。
 
 ## 使用
 

@@ -11,6 +11,8 @@ npm test
 pi install ./pi-web-git-graph
 ```
 
+The panel UI needs [Pi Web](https://github.com/agegr/pi-web) (`npx @agegr/pi-web@latest`); without it only the terminal text fallback is shown.
+
 There are no runtime or dev dependencies to install — the extension uses only Node built-ins and the `git` CLI.
 
 ## Guidelines
