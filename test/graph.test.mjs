@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -15,7 +15,7 @@ function run(cwd, args, env = {}) {
     env: {
       ...process.env,
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
       GIT_TERMINAL_PROMPT: "0",
       ...env,
     },
@@ -106,7 +106,8 @@ test("search and a missing folder do not throw", () => {
 
 test("directory listing starts at the current folder", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "pi-git-graph-"));
-  execFileSync("mkdir", ["-p", "src", ".git"], { cwd: dir });
+  mkdirSync(path.join(dir, "src"));
+  mkdirSync(path.join(dir, ".git"));
   const listed = await listDirectory(dir);
   assert.equal(await resolveDirectory(dir), listed.path);
   assert.deepEqual(listed.directories.map((item) => item.name), [".git", "src"]);

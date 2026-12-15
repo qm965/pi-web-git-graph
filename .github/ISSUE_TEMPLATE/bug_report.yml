@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in the git graph panel is wrong or broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw and what you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a repo with ...
+        2. Run /git-graph
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: pi
+    attributes:
+      label: Pi version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: macOS 15 / Ubuntu 24.04 / Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: errors
+    attributes:
+      label: Error text
+      description: Any error shown in the panel or terminal
+      render: text

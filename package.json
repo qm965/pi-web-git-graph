@@ -1,7 +1,7 @@
 {
   "name": "pi-web-git-graph",
   "version": "0.1.0",
-  "description": "Pi Web 右侧面板里的 Git 分支图，风格接近 VS Code Git Graph。",
+  "description": "Git commit graph panel for Pi Web, similar to VS Code Git Graph.",
   "type": "module",
   "license": "MIT",
   "author": "qm965",

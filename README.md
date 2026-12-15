@@ -1,60 +1,69 @@
 # pi-web-git-graph
 
-在 Pi Web 的右侧面板里查看仓库的提交图，布局参考 VS Code Git Graph：泳道、分支标签、日期、作者、短哈希。
+[English](./README.md) · [简体中文](./README.zh-CN.md)
 
-## 功能
+A Git commit graph panel for Pi Web, laid out like the VS Code Git Graph: swim lanes, branch labels, dates, authors and short hashes.
 
-- 展示当前仓库的提交历史，带泳道图和本地 / 远程分支 / Tag 标签
-- 分支下拉框可多选本地分支和远程分支（`origin/…`），支持在列表里按名字过滤；不选任何一项就是 Show All
-- 点工具栏放大镜，在已加载的提交里查找说明、作者、哈希和分支名；可区分大小写、用正则，并用上一条 / 下一条跳转
-- 拖动 Description、Date、Author、Commit 的表头边缘调整列宽，宽度会记住；面板放不下时可以左右滑动
-- 点顶部的文件夹名，用和 Pi Web 一样的目录选择框换一个文件夹。默认停在当前目录；当前目录不是 Git 仓库时，选中仓库后再出分支图
-- 点一行查看改动文件
-- 检出分支或提交，或从该提交新建分支
+## Features
 
-检出如果会覆盖未提交改动，Git 会拒绝，错误显示在面板上。
+- Commit graph with lanes and labels for local branches, remote branches and tags
+- Multi-select branch filter for local and remote refs (`origin/…`), with an in-list name filter; select nothing to show all
+- Search in loaded commits by subject, author, hash and branch name, with case sensitivity, regex, and previous / next match navigation
+- Drag column edges (Description, Date, Author, Commit) to resize; widths are remembered. Scroll horizontally when the panel is too narrow
+- Click the folder name in the header to switch repositories with the same directory picker Pi Web uses; starts at the current directory and shows the graph once a Git repo is selected
+- Click a commit to see the changed files
+- Checkout a branch or commit, or create a branch from a commit
 
-终端里的 pi 会显示一份文本图。完整图形只在 Pi Web 里。
+If a checkout would overwrite uncommitted changes, Git refuses and the error is shown in the panel.
 
-## 环境要求
+In the terminal, Pi shows a plain-text graph; the full UI is only available in Pi Web.
 
-- Pi（含 Pi Web 面板），Node.js >= 22
-- `git` 在 `PATH` 里可用
+## Requirements
 
-## 安装
+- Pi, with Pi Web
+- Node.js >= 22
+- `git` available on `PATH`
 
-从 GitHub 安装：
+## Install
+
+From GitHub:
 
 ```bash
 pi install git:github.com/qm965/pi-web-git-graph
 ```
 
-或者克隆后本地安装：
+From npm:
+
+```bash
+pi install npm:pi-web-git-graph
+```
+
+From a local clone:
 
 ```bash
 git clone https://github.com/qm965/pi-web-git-graph.git
 pi install ./pi-web-git-graph
 ```
 
-不想改配置，只想临时试用：
+Try it without changing your settings:
 
 ```bash
 pi -e git:github.com/qm965/pi-web-git-graph
 ```
 
-安装后重载扩展（或重启 pi）。
+Reload extensions (or restart Pi) after installing.
 
-## 使用
+## Usage
 
-在会话里运行：
+Run inside a session:
 
 ```text
 /git-graph
 ```
 
-面板会打开在 Pi Web 右侧。同一个目录重复打开会被跳过，先关掉已有的面板。
+The panel opens on the right side of Pi Web. Opening the same folder twice is skipped — close the existing panel first.
 
-## 开发
+## Development
 
 ```bash
 git clone https://github.com/qm965/pi-web-git-graph.git
@@ -62,23 +71,25 @@ cd pi-web-git-graph
 npm test
 ```
 
-测试用临时 git 仓库做样本，不依赖任何本机项目。本地开发时可以直接：
+Tests build throwaway git repos in a temp directory, so they do not depend on any local project. For local development:
 
 ```bash
 pi install ./pi-web-git-graph
 ```
 
-结构：
+Layout:
 
 ```text
-extension.ts     命令注册、面板状态和消息处理
-lib/git.ts       git 调用、提交图数据和面板 props
-lib/layout.ts    泳道分配
-lib/dirs.ts      目录选择器用到的文件系统操作
-web/graph.js     面板界面
-test/            单元测试
+extension.ts      command registration, panel state and message handling
+lib/git.ts        git calls, commit graph data, panel props
+lib/layout.ts     lane assignment
+lib/dirs.ts       filesystem helpers for the directory picker
+web/graph.js      panel UI
+test/             unit tests
 ```
 
-## 许可证
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution guidelines.
+
+## License
 
 [MIT](./LICENSE)
