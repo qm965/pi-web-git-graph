@@ -32,12 +32,6 @@ From GitHub:
 pi install git:github.com/qm965/pi-web-git-graph
 ```
 
-From npm:
-
-```bash
-pi install npm:pi-web-git-graph
-```
-
 From a local clone:
 
 ```bash

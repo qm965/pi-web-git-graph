@@ -32,12 +32,6 @@
 pi install git:github.com/qm965/pi-web-git-graph
 ```
 
-从 npm 安装：
-
-```bash
-pi install npm:pi-web-git-graph
-```
-
 或者克隆后本地安装：
 
 ```bash
