@@ -1,18 +1,11 @@
 # pi-web-git-graph
 
-在 Pi Web 右侧面板里看仓库的提交图，布局参考 VS Code Git Graph：泳道、分支标签、日期、作者、短哈希。
+在 Pi Web 的右侧面板里查看仓库的提交图，布局参考 VS Code Git Graph：泳道、分支标签、日期、作者、短哈希。
 
-## 使用
+## 功能
 
-安装后重载扩展，在会话里运行：
-
-```text
-/git-graph
-```
-
-面板可以：
-
-- 分支下拉框多选本地分支和远程分支（`origin/…`），支持在列表里按名字过滤；不选任何一项就是 Show All
+- 展示当前仓库的提交历史，带泳道图和本地 / 远程分支 / Tag 标签
+- 分支下拉框可多选本地分支和远程分支（`origin/…`），支持在列表里按名字过滤；不选任何一项就是 Show All
 - 点工具栏放大镜，在已加载的提交里查找说明、作者、哈希和分支名；可区分大小写、用正则，并用上一条 / 下一条跳转
 - 拖动 Description、Date、Author、Commit 的表头边缘调整列宽，宽度会记住；面板放不下时可以左右滑动
 - 点顶部的文件夹名，用和 Pi Web 一样的目录选择框换一个文件夹。默认停在当前目录；当前目录不是 Git 仓库时，选中仓库后再出分支图
@@ -23,10 +16,69 @@
 
 终端里的 pi 会显示一份文本图。完整图形只在 Pi Web 里。
 
+## 环境要求
+
+- Pi（含 Pi Web 面板），Node.js >= 22
+- `git` 在 `PATH` 里可用
+
 ## 安装
 
+从 GitHub 安装：
+
 ```bash
-pi install /Users/qm965/Desktop/yimu/pi-web-git-graph
+pi install git:github.com/qm965/pi-web-git-graph
 ```
 
-这是本机目录，不发布到 npm。
+或者克隆后本地安装：
+
+```bash
+git clone https://github.com/qm965/pi-web-git-graph.git
+pi install ./pi-web-git-graph
+```
+
+不想改配置，只想临时试用：
+
+```bash
+pi -e git:github.com/qm965/pi-web-git-graph
+```
+
+安装后重载扩展（或重启 pi）。
+
+## 使用
+
+在会话里运行：
+
+```text
+/git-graph
+```
+
+面板会打开在 Pi Web 右侧。同一个目录重复打开会被跳过，先关掉已有的面板。
+
+## 开发
+
+```bash
+git clone https://github.com/qm965/pi-web-git-graph.git
+cd pi-web-git-graph
+npm test
+```
+
+测试用临时 git 仓库做样本，不依赖任何本机项目。本地开发时可以直接：
+
+```bash
+pi install ./pi-web-git-graph
+```
+
+结构：
+
+```text
+extension.ts     命令注册、面板状态和消息处理
+lib/git.ts       git 调用、提交图数据和面板 props
+lib/layout.ts    泳道分配
+lib/dirs.ts      目录选择器用到的文件系统操作
+web/graph.js     面板界面
+test/            单元测试
+```
+
+## 许可证
+
+[MIT](./LICENSE)

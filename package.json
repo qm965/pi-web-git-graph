@@ -4,9 +4,26 @@
   "description": "Pi Web 右侧面板里的 Git 分支图，风格接近 VS Code Git Graph。",
   "type": "module",
   "license": "MIT",
+  "author": "qm965",
+  "homepage": "https://github.com/qm965/pi-web-git-graph#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qm965/pi-web-git-graph.git"
+  },
+  "bugs": {
+    "url": "https://github.com/qm965/pi-web-git-graph/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "keywords": [
     "pi-package",
-    "pi-web"
+    "pi-web",
+    "git",
+    "git-graph"
   ],
   "files": [
     "extension.ts",

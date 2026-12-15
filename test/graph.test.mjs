@@ -8,7 +8,54 @@ import { listDirectory, resolveDirectory } from "../lib/dirs.ts";
 import { loadGraph, toProps } from "../lib/git.ts";
 import { assignLanes } from "../lib/layout.ts";
 
-const repo = "/Users/qm965/Desktop/yimu/trace-frontend-pc";
+function run(cwd, args, env = {}) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_TERMINAL_PROMPT: "0",
+      ...env,
+    },
+  }).trim();
+}
+
+function commit(repo, message, date) {
+  run(repo, ["commit", "--allow-empty", "-m", message], {
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_DATE: date,
+  });
+}
+
+// 临时仓库：develop 上有一个合并提交，另有 feature 分支和 origin/release/1.0.5 远程引用。
+function fixtureRepo() {
+  const repo = mkdtempSync(path.join(tmpdir(), "pi-git-graph-repo-"));
+  run(repo, ["init", "-q", "-b", "develop"]);
+  commit(repo, "chore: init", "2024-01-01T10:00:00Z");
+  run(repo, ["checkout", "-q", "-b", "feature"]);
+  commit(repo, "fix: timestamp parse", "2024-01-02T10:00:00Z");
+  run(repo, ["checkout", "-q", "develop"]);
+  commit(repo, "docs: readme", "2024-01-03T10:00:00Z");
+  run(repo, ["merge", "--no-ff", "-q", "feature", "-m", "merge: feature"], {
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+    GIT_AUTHOR_DATE: "2024-01-04T10:00:00Z",
+    GIT_COMMITTER_DATE: "2024-01-04T10:00:00Z",
+  });
+  run(repo, ["update-ref", "refs/remotes/origin/release/1.0.5", "HEAD"]);
+  run(repo, ["config", "remote.origin.url", "https://example.com/pi-git-graph-fixture.git"]);
+  return repo;
+}
+
+const repo = fixtureRepo();
 
 test("a merge keeps the first parent in the same column", () => {
   const lanes = assignLanes([
@@ -33,12 +80,12 @@ test("linear history stays on one column", () => {
   assert.deepEqual(lanes.map((lane) => lane.col), [0, 0, 0]);
 });
 
-test("trace-frontend-pc graph matches the current branch", () => {
+test("fixture graph matches the current branch", () => {
   const view = loadGraph(repo, { branches: [], query: "" });
   assert.equal(view.error, "");
-  assert.equal(view.repoName, "trace-frontend-pc");
+  assert.equal(view.repoName, path.basename(repo));
   assert.equal(view.headBranch, "develop");
-  assert.ok(view.rows.length >= 10);
+  assert.equal(view.rows.length, 4);
   const head = view.rows.find((row) => row.head);
   assert.ok(head);
   assert.ok(head.labels.some((label) => label.text === "develop" && label.kind === "local"));
@@ -101,7 +148,7 @@ test("dates use YYYY/MM/DD HH:mm:ss", () => {
 
 test("an empty repository has no rows", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "pi-git-graph-"));
-  execFileSync("git", ["init"], { cwd: dir });
+  run(dir, ["init", "-q"]);
   const view = loadGraph(dir, { branches: [], query: "" });
   assert.equal(view.error, "");
   assert.equal(view.rows.length, 0);
