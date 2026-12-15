@@ -104,6 +104,7 @@ lib/layout.ts    泳道分配
 lib/dirs.ts      目录选择器用到的文件系统操作
 web/graph.js     面板界面
 test/            单元测试
+docs/            调研与路线图
 ```
 
 参与贡献请看 [CONTRIBUTING.md](./CONTRIBUTING.md)。

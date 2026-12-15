@@ -104,6 +104,7 @@ lib/layout.ts     lane assignment
 lib/dirs.ts       filesystem helpers for the directory picker
 web/graph.js      panel UI
 test/             unit tests
+docs/             research notes and roadmap
 ```
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for contribution guidelines.
